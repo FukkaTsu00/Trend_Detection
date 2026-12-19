@@ -1,0 +1,10 @@
+# Ingestion + quality (run on host)
+requests==2.32.3
+psycopg[binary]==3.2.3
+kafka-python==2.0.2
+python-dotenv==1.0.1
+tenacity==9.0.0
+
+# Quality (optional locally; can also run in container)
+great_expectations==0.18.19
+# pyspark==3.5.1  # install only if running Spark jobs locally (not needed when using docker spark-submit)
