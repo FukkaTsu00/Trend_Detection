@@ -152,12 +152,17 @@ services:
     env_file: .env
     environment:
       SPARK_NO_DAEMONIZE: "true"
+      MLFLOW_TRACKING_URI: file:///opt/mlruns
     ports:
       - "7077:7077"
       - "8081:8080"   # Spark master UI (8080 used by kafka-ui)
     volumes:
       - ./spark:/opt/spark-apps:ro
       - ./quality:/opt/quality:ro
+      - ./ml:/opt/ml:ro
+      - ./ingestion:/opt/ingestion:ro
+      - ./data:/opt/data
+      - ./mlruns:/opt/mlruns
 
   spark-worker:
     profiles: ["spark"]
@@ -176,8 +181,121 @@ services:
     volumes:
       - ./spark:/opt/spark-apps:ro
       - ./quality:/opt/quality:ro
+      - ./ml:/opt/ml:ro
+      - ./ingestion:/opt/ingestion:ro
+      - ./data:/opt/data:ro
+
+  airflow:
+    profiles: ["orchestration"]
+    image: ${IMG_AIRFLOW}
+    build:
+      context: ./infra/airflow
+    container_name: td-airflow
+    entrypoint: ["/usr/bin/dumb-init", "--", "/bin/bash", "/usr/local/bin/airflow-entrypoint.sh"]
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__PARALLELISM: "1"
+      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
+      AIRFLOW__CORE__DAG_CONCURRENCY: "1"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
+      AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "10"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY}
+      AIRFLOW_ADMIN_USERNAME: ${AIRFLOW_ADMIN_USERNAME}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+      AIRFLOW_ADMIN_EMAIL: ${AIRFLOW_ADMIN_EMAIL}
+      # Poll task environment only (not passed to Spark commands).
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: ${POSTGRES_PORT_INTERNAL}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PII_HASH_SALT: ${PII_HASH_SALT}
+    ports:
+      - "${AIRFLOW_PORT:-8082}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - airflow_data:/opt/airflow
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/logs:/opt/airflow/logs
+      - ./ingestion:/opt/project/ingestion:ro
+      - ./data:/opt/project/data:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      spark-master:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 30
+
+  superset-db-init:
+    profiles: ["viz"]
+    image: ${IMG_POSTGRES}
+    container_name: td-superset-db-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGDATABASE: postgres
+      SUPERSET_DB_NAME: ${SUPERSET_DB_NAME:-superset}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        if [ "$$(psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$$SUPERSET_DB_NAME'")" = "1" ]; then
+          echo "SUPERSET_DB_EXISTS $$SUPERSET_DB_NAME"
+        else
+          psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $$SUPERSET_DB_NAME OWNER $$PGUSER"
+          echo "SUPERSET_DB_CREATED $$SUPERSET_DB_NAME"
+        fi
+    restart: "no"
+
+  superset:
+    profiles: ["viz"]
+    image: ${IMG_SUPERSET}
+    container_name: td-superset
+    entrypoint: ["/bin/bash", "/usr/local/bin/superset-entrypoint.sh"]
+    environment:
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+      # Dedicated metadata database on the same Postgres server.
+      SUPERSET_DB_URI: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:${POSTGRES_PORT_INTERNAL}/${SUPERSET_DB_NAME:-superset}
+      # Read-only analytics connection: trenddb, default search_path=analytics.
+      SUPERSET_TRENDS_DB_NAME: trend_analytics
+      SUPERSET_TRENDS_URI: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:${POSTGRES_PORT_INTERNAL}/${POSTGRES_DB}?options=-csearch_path%3Danalytics
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+      SUPERSET_ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL}
+      SUPERSET_PORT: "8088"
+    ports:
+      - "${SUPERSET_PORT:-8088}:8088"
+    volumes:
+      - ./superset/superset_config.py:/app/pythonpath/superset_config.py:ro
+      - ./superset/bootstrap.py:/app/pythonpath/superset_bootstrap.py:ro
+      - ./superset/dashboard_bootstrap.py:/app/pythonpath/superset_dashboard_bootstrap.py:ro
+      - ./infra/superset/entrypoint.sh:/usr/local/bin/superset-entrypoint.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      superset-db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8088/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 40
+      start_period: 60s
 
 volumes:
   pg_data:
   kafka_data:
   minio_data:
+  airflow_data:

@@ -1,6 +1,6 @@
 FROM apache/spark:3.5.1
 
-ENV PYTHONPATH=/opt/spark/python:/opt/spark/python/lib/py4j-0.10.9.7-src.zip:/opt/spark-apps:/opt/quality
+ENV PYTHONPATH=/opt/spark/python:/opt/spark/python/lib/py4j-0.10.9.7-src.zip:/opt/spark-apps:/opt/quality:/opt/ml
 
 USER root
 
@@ -20,13 +20,17 @@ RUN curl -fsSL -o /opt/spark/jars/delta-spark_2.12-3.2.0.jar \
  && curl -fsSL -o /opt/spark/jars/hadoop-aws-3.3.4.jar \
       https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar \
  && curl -fsSL -o /opt/spark/jars/aws-java-sdk-bundle-1.12.262.jar \
-      https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar
+      https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar \
+ && curl -fsSL -o /opt/spark/jars/postgresql-42.7.4.jar \
+      https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar
 
 # Great Expectations runs per micro-batch on the Spark driver (Python 3.8 in this image).
 RUN python3 -m pip install --no-cache-dir \
       great_expectations==0.18.19 \
       notebook==6.5.7 \
       pandas==1.5.3 \
-      delta-spark==3.2.0
+      delta-spark==3.2.0 \
+      mlflow==2.9.2 \
+      pytest==7.4.4
 
 USER spark

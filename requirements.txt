@@ -2,6 +2,8 @@
 requests==2.32.3
 psycopg[binary]==3.2.3
 kafka-python==2.0.2
+# Broker-side topic compression is lz4: host consumers need the codec to decode.
+lz4==4.3.3
 python-dotenv==1.0.1
 tenacity==9.0.0
 
