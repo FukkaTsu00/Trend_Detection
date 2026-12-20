@@ -12,12 +12,12 @@ from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
 from typing import Optional, Literal
 
-OPERATORS = ("maroc_telecom", "inwi", "orange", "unknown")
+OPERATORS = ("maroc_telecom", "inwi", "orange", "unknown", "unlabeled")
 # Deterministic script detection (not a language label).
 SCRIPTS = ("arabic", "latin", "mixed", "none")
 SOURCES = ("youtube", "synthetic")
 
-Operator = Literal["maroc_telecom", "inwi", "orange", "unknown"]
+Operator = Literal["maroc_telecom", "inwi", "orange", "unknown", "unlabeled"]
 Script = Literal["arabic", "latin", "mixed", "none"]
 Source = Literal["youtube", "synthetic"]
 

@@ -17,7 +17,7 @@ from typing import List
 from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession, Window, functions as F, types as T
 
-from common import build_spark, require_env
+from common import build_spark, label_operator, require_env
 
 sys.path.append("/opt/quality")
 from silver_suite import validate_with_ge
@@ -124,6 +124,9 @@ def process_batch(spark: SparkSession, batch_df: DataFrame, batch_id: int, mode:
         F.col("kafka_timestamp").desc(), F.col("kafka_offset").desc(), F.col("_row_id").desc()
     )
     work = work.withColumn("_rn", F.row_number().over(window)).filter(F.col("_rn") == 1).drop("_rn")
+    # Before validation, so a missing operator is a visible bucket, not a null
+    # that Gold cannot merge and Great Expectations may reject.
+    work = label_operator(work)
 
     pdf = work.toPandas().set_index("_row_id")
     valid_pdf, invalid_pdf, _ = validate_with_ge(pdf)

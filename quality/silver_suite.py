@@ -11,7 +11,7 @@ from typing import Dict, List, Tuple
 import pandas as pd
 from great_expectations.dataset import PandasDataset
 
-OPERATORS = ["maroc_telecom", "inwi", "orange", "unknown"]
+OPERATORS = ["maroc_telecom", "inwi", "orange", "unknown", "unlabeled"]
 SOURCES = ["youtube", "synthetic"]
 SCRIPTS = ["arabic", "latin", "mixed", "none"]
 

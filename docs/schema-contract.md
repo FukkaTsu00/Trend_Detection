@@ -18,7 +18,7 @@ Source de vérité code : `ingestion/schemas.py` et `infra/postgres/init/01_sche
 | `comment_id` | TEXT (PK) | non | ID YouTube (`Ug...`) ou UUID synthétique (`synth-...`) |
 | `parent_id` | TEXT | oui | ID du commentaire parent (réponse) ; `NULL` si commentaire racine |
 | `video_id` | TEXT | non | ID vidéo YouTube ou `synthetic-video-*` |
-| `operator` | TEXT | non | `maroc_telecom` \| `inwi` \| `orange` \| `unknown` |
+| `operator` | TEXT | non | `maroc_telecom` \| `inwi` \| `orange` \| `unknown` \| `unlabeled` (null/blank becomes `unlabeled` in Silver) |
 | `author_hash` | TEXT | oui | SHA-256 salé de l'identifiant auteur plateforme. **Jamais d'ID/nom brut** |
 | `content` | TEXT | non | Texte du commentaire (brut en Bronze ; PII nettoyées en Silver) |
 | `published_at` | TIMESTAMPTZ | non | Date de publication originale (UTC ISO-8601) |

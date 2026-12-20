@@ -28,6 +28,25 @@ def require_env(names=REQUIRED_ENV) -> Dict[str, str]:
     return {name: os.environ[name] for name in names}
 
 
+UNLABELED_OPERATOR = "unlabeled"
+
+
+def label_operator(df):
+    """Map a missing operator onto a visible bucket.
+
+    A null or blank operator used to disappear from Gold: the merge key is
+    equality, which never matches null, and the old touched-key filter dropped
+    those rows. `unknown` stays a real label; only missing values are filled.
+    """
+    from pyspark.sql import functions as F
+
+    trimmed = F.trim(F.col("operator"))
+    return df.withColumn(
+        "operator",
+        F.when(trimmed.isNull() | (trimmed == F.lit("")), F.lit(UNLABELED_OPERATOR)).otherwise(trimmed),
+    )
+
+
 def build_spark(app_name: str) -> SparkSession:
     cfg = require_env()
     return (
