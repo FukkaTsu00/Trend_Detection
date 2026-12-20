@@ -41,3 +41,5 @@ data/exports/
 !data/sample/*.csv
 # Curated polling labels (video_id -> operator), no PII
 !data/videos.csv
+# Human-annotated evaluation sample (PII already scrubbed in content_clean)
+!data/annotation_sample_v2_annotated.csv
