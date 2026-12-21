@@ -241,10 +241,10 @@ Couche ML/analytics : annotations → normalisation → features → split → e
 |---|---|---|
 | Normalisation | `ml/normalize.py` | Fonction pure `normalize(text, use_arabizi_map=True)` : retire URLs/`@mentions`, minuscules, retire diacritiques/tatweel arabes, unifie les aléf, mappe l'arabizi (`3→ع`, `7→ح`, `9→ق`) sur les tokens latins, réduit les lettres Unicode répétées (chiffres/emojis intacts), normalise les espaces. Tests unitaires : `ml/tests/test_normalize.py` (27 tests). |
 | Features | `ml/features.py` | `add_text_norm` (UDF) puis 12 étapes Spark ML : espacement des caractères, `Tokenizer`, bigrammes de mots, N-grammes de caractères 2–5, concaténation, `HashingTF(2^18=262 144)`, `IDF(minDocFreq=2)`. IDF est appris sur le train uniquement. |
-| Split | `ml/split.py` | Split déterministe (seed 42) par `video_id`, stratifié par opérateur, proportions cibles 70/15/15, sans lire les labels. Résultat : 28 vidéos → 20 train / 4 val / 4 test ; lignes annotées 767 / 151 / 567 ; `data/video_split.csv`. |
+| Split | `ml/split.py` | Split déterministe (seed 42) par `video_id`, stratifié par opérateur, proportions cibles 70/15/15, sans lire les labels. Résultat sur le corpus actuel : 61 vidéos → 43 train / 9 val / 9 test ; lignes annotées 767 / 151 / 567 ; `data/video_split.csv`. |
 | Entraînement | `ml/train.py` | Régression logistique multinomiale (`maxIter=100`, `regParam=0.1`, `elasticNetParam=0`, sans pondération de classes) pour `sentiment` et `theme`. Variantes `arabizi_off` / `arabizi_on` + ligne baseline classe majoritaire. Sélection par macro F1 de validation (égalité → variante avec mapping). Rapporte F1 par classe, support, matrices de confusion, métriques test et slice humaine. MLflow : expérience `trend-detection` (`file:///opt/mlruns`), 6 runs par exécution ; meilleur modèle sauvegardé dans `s3a://lakehouse/models/<task>` avec `<task>_meta.json` (classes, `use_arabizi_map`, paramètres, métriques, run MLflow), puis rechargé pour vérifier ses prédictions. |
 | Analyse d'erreurs | `ml/error_analysis.py` | Applique les modèles sauvegardés aux lignes de test (567 par tâche) et exporte les 15 erreurs de plus faible confiance par tâche dans `data/exports/misclassified_test.csv` (colonnes `task, comment_id, video_id, operator, text, true, predicted, confidence`). |
-| Scoring | `ml/score.py` | Applique les modèles sauvegardés à tous les commentaires réels de Silver (`is_synthetic=false`, `comment_id NOT LIKE 'cdc-%'` → 13 315 lignes) et écrit `s3a://lakehouse/silver_scored/comments` en Delta : `comment_id, sentiment_pred, theme_pred, sentiment_probs, theme_probs` (probabilités alignées sur l'ordre `classes` des métadonnées). |
+| Scoring | `ml/score.py` | Applique les modèles sauvegardés à tous les commentaires réels de Silver (`is_synthetic=false`, `comment_id NOT LIKE 'cdc-%'` → 22 558 lignes sur le dernier run) et écrit `s3a://lakehouse/silver_scored/comments` en Delta : `comment_id, sentiment_pred, theme_pred, sentiment_probs, theme_probs` (probabilités alignées sur l'ordre `classes` des métadonnées). |
 | Agrégats Gold | `ml/gold_build.py` | Reconstruit en batch les tables Delta Gold sous `s3a://lakehouse/gold/` : `operator_hourly`, `cube_trends`, `spikes`. `spark/gold_stream.py` n'est pas modifié. |
 
 ### Résultats de référence (split seed 42)
@@ -258,17 +258,17 @@ Baseline majorité (classe majoritaire du train) : `sentiment` val 0.2688 / test
 
 Analyse d'erreurs : 77/567 erreurs de sentiment (13,58 %) et 105/567 erreurs de thème (18,52 %) sur le test. Les deux tableaux exportent 15 lignes chacun (30 lignes).
 
-Répartition des prédictions sur les 13 315 commentaires réels scorés :
-- sentiment : `neutre=11 307`, `positif=1 260`, `negatif=748`
-- thème : `hors_sujet=9 861`, `internet_fibre=2 046`, `autre=698`, `prix_offres=446`, `service_client=243`, `reseau_panne=21`
+Répartition des prédictions sur le dernier run (22 558 commentaires réels scorés) :
+- sentiment : `neutre=19 136`, `positif=2 196`, `negatif=1 226`
+- thème : `hors_sujet=16 876`, `internet_fibre=3 407`, `autre=1 136`, `prix_offres=620`, `service_client=484`, `reseau_panne=35`
 
 ### Tables Gold produites
 
 | Table Delta | Lignes | Contenu |
 |---|---:|---|
-| `s3a://lakehouse/gold/operator_hourly` | 8 379 | Même schéma que `spark/gold_stream.py` (`operator, hour_bucket, comment_count, synthetic_count, real_count, distinct_videos, avg_content_length, sentiment_label, theme_label, gold_processed_ts`). Les placeholders `unscored`/`unclassified` sont remplacés par le label prédit majoritaire par opérateur-heure (égalités tranchées alphabétiquement). Total `comment_count=13 315`, `synthetic_count=0`. |
-| `s3a://lakehouse/gold/cube_trends` | 71 545 | Cube `cube(operator, theme, sentiment, hour)` avec `comment_count` ; les sous-totaux NULL sont remplacés par `'ALL'` (y compris `hour`, formaté `yyyy-MM-dd HH:00:00` en UTC) ; total général = 13 315. |
-| `s3a://lakehouse/gold/spikes` | 177 | Z-score glissant du volume horaire de commentaires `negatif` par opérateur sur une grille horaire complète complétée par des zéros. Baseline = 24 heures précédentes (hors heure courante), écart-type d'échantillon ; une heure n'est évaluée que si elle a au moins `--min-baseline 5` heures de baseline et un écart-type > 0 ; les lignes avec `z_score >= 3.0` sont écrites (`operator, hour_bucket, negative_count, baseline_hours, baseline_mean, baseline_std, z_score, gold_processed_ts`). Défauts : `--window-hours 24 --min-baseline 5 --z-threshold 3.0`. |
+| `s3a://lakehouse/gold/operator_hourly` | 14 147 | Même schéma que `spark/gold_stream.py` (`operator, hour_bucket, comment_count, synthetic_count, real_count, distinct_videos, avg_content_length, sentiment_label, theme_label, gold_processed_ts`). Les placeholders `unscored`/`unclassified` sont remplacés par le label prédit majoritaire par opérateur-heure (égalités tranchées alphabétiquement). Total `comment_count=22 558`, `synthetic_count=0`. |
+| `s3a://lakehouse/gold/cube_trends` | 119 155 | Cube `cube(operator, theme, sentiment, hour)` avec `comment_count` ; les sous-totaux NULL sont remplacés par `'ALL'` (y compris `hour`, formaté `yyyy-MM-dd HH:00:00` en UTC) ; total général = 22 558. |
+| `s3a://lakehouse/gold/spikes` | 290 | Z-score glissant du volume horaire de commentaires `negatif` par opérateur sur une grille horaire complète complétée par des zéros. Baseline = 24 heures précédentes (hors heure courante), écart-type d'échantillon ; une heure n'est évaluée que si elle a au moins `--min-baseline 5` heures de baseline et un écart-type > 0 ; les lignes avec `z_score >= 3.0` sont écrites (`operator, hour_bucket, negative_count, baseline_hours, baseline_mean, baseline_std, z_score, gold_processed_ts`). Défauts : `--window-hours 24 --min-baseline 5 --z-threshold 3.0`. |
 
 ### Commandes
 
@@ -295,6 +295,16 @@ docker compose exec -T -e PYTHONIOENCODING=utf-8 spark-master /opt/spark/bin/spa
 docker compose exec -T -e PYTHONIOENCODING=utf-8 spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/ml/gold_build.py
 ```
 
-Sorties attendues : `TRAIN_OK tasks=2`, `ERROR_ANALYSIS_OK rows=30`, `SCORE_OK rows=13315`, `GOLD_BUILD_OK hourly_rows=8379 cube_rows=71545 spike_rows=177`. Les options CLI permettent de rejouer avec d'autres paramètres (`--reg-param`, `--num-features`, `--min-doc-freq`, `--window-hours`, `--min-baseline`, `--z-threshold`, etc.).
+Sorties attendues (dernier run sur 22 558 commentaires réels) : `TRAIN_OK tasks=2`, `ERROR_ANALYSIS_OK rows=30`, `SCORE_OK rows=22558`, `GOLD_BUILD_OK hourly_rows=14147 cube_rows=119155 spike_rows=290`. Les options CLI permettent de rejouer avec d'autres paramètres (`--reg-param`, `--num-features`, `--min-doc-freq`, `--window-hours`, `--min-baseline`, `--z-threshold`, etc.).
 
 *Couche ML réalisée par Mehdi Essakhi.*
+
+## Livrables documentaires
+
+| Livrable | Fichiers |
+|---|---|
+| Rapport (15 pages) | `docs/rapport.pdf` · `docs/rapport.docx` · source `docs/rapport.md` |
+| Diaporama de soutenance (13 diapositives) | `docs/soutenance.pdf` · `docs/soutenance.pptx` |
+| Preuves d'exécution | `docs/validation.md` (sections 1 à 14) |
+| Fiche de contribution individuelle | `docs/fiche_contribution.md` |
+| Dashboard Superset exporté | `superset/dashboard.zip` |

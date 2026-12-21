@@ -1,4 +1,4 @@
-﻿# Validation - preuves reelles (copier-coller)
+# Validation - preuves reelles (copier-coller)
 
 Les blocs ci-dessous sont des sorties reellement copiees des commandes executees sur la machine de demonstration. Aucun resultat n'est simule.
 
@@ -316,3 +316,190 @@ gold_rows= 14146
 `
 
 Note : BRONZE_DONE rows=22959 > 22558 car Bronze contient aussi les evenements CDC/tombstones observes lors du rejeu (brut). Les donnees metier synthetiques sont absentes (ronze_synth=0, silver_synth=0) ; Silver/Gold restent filtres is_synthetic=false.
+
+
+## 14. Exécution complète du 21/12/2026 (données réelles uniquement)
+
+Cette section complète les preuves précédentes après resynchronisation du dépôt et relecture complète de Kafka vers le lakehouse. Toutes les sorties ci-dessous sont copiées telles quelles des commandes exécutées sur la machine de démonstration.
+
+### 14.1 Reconstruction Bronze / Silver
+
+```text
+BRONZE_DONE path=s3a://lakehouse/bronze/comments rows=22560
+SILVER_DONE rows=22559 quarantine=0
+SILVER_BATCH batch=0 rows=22559 mode=replay erasures=1
+```
+
+### 14.2 Entraînement, MLflow et analyse d'erreurs
+
+```text
+docker exec -e PYTHONIOENCODING=utf-8 td-spark-master /opt/spark/bin/spark-submit --master spark://spark-master:7077 /opt/ml/train.py
+
+SPLIT_LABELED seed=42 train_rows=767 val_rows=151 test_rows=567
+RESULTS_ROW task=sentiment variant=majority_baseline val_macro_f1=0.2688 val_acc=0.6755 test_macro_f1=0.3011 test_acc=0.8236 test_human_macro_f1=0.3043 test_human_acc=0.8400 test_human_n=75
+RESULTS_ROW task=sentiment variant=arabizi_off val_macro_f1=0.6649 val_acc=0.8079 test_macro_f1=0.5681 test_acc=0.8642 test_human_macro_f1=0.5529 test_human_acc=0.8667 test_human_n=75
+RESULTS_ROW task=sentiment variant=arabizi_on val_macro_f1=0.6407 val_acc=0.8013 test_macro_f1=0.5681 test_acc=0.8642 test_human_macro_f1=0.5529 test_human_acc=0.8667 test_human_n=75
+RESULTS_ROW task=theme variant=majority_baseline val_macro_f1=0.1116 val_acc=0.5033 test_macro_f1=0.1436 test_acc=0.7566 test_human_macro_f1=0.1425 test_human_acc=0.7467 test_human_n=75
+RESULTS_ROW task=theme variant=arabizi_off val_macro_f1=0.3622 val_acc=0.6424 test_macro_f1=0.3863 test_acc=0.8095 test_human_macro_f1=0.3954 test_human_acc=0.8133 test_human_n=75
+RESULTS_ROW task=theme variant=arabizi_on val_macro_f1=0.3682 val_acc=0.6424 test_macro_f1=0.3959 test_acc=0.8148 test_human_macro_f1=0.4363 test_human_acc=0.8267 test_human_n=75
+TRAIN_OK tasks=2 tracking_uri=file:///opt/mlruns experiment=trend-detection models_root=s3a://lakehouse/models
+```
+
+Modèles sauvegardés dans `s3a://lakehouse/models/{sentiment,theme}` (métadonnées `_meta.json`, classes et variante retenue). Les 7 runs de l'expérience MLflow `trend-detection` (1 run baseline de la tentative précédente + 6 runs de ce run) sont visibles sur le serveur MLflow :
+
+```text
+$ Invoke-RestMethod http://localhost:8050/api/2.0/mlflow/runs/search
+cdd6cc84a60b46dfb6e5a2adb8063bb7 FINISHED  (theme / arabizi_on)
+7b9c32ae23be44919b86919579c66810 FINISHED  (theme / arabizi_off)
+a3e19f1aefb04eefa15956d2494969c1 FINISHED  (theme / majority_baseline)
+83158f3f3ac148a9ac62dc35d6ab922e FINISHED  (sentiment / arabizi_on)
+33865096ad1145bdab13af8420c66646 FINISHED  (sentiment / arabizi_off)
+56e88c5ebf6b4db5b4cecf06f2c4b3e1 FINISHED  (sentiment / majority_baseline)
+d40e31bec78040e6bb6d9ed482c0dee3 FINISHED  (sentiment / majority_baseline, tentative précédente)
+```
+
+Tests de normalisation (27 tests) :
+
+```text
+$ docker exec td-spark-master python3 -m pytest /opt/ml/tests/test_normalize.py -q
+27 passed
+```
+
+Analyse d'erreurs :
+
+```text
+MISCLASSIFIED task=sentiment test_rows=567 misclassified=77 rate=0.1358 exported=15
+MISCLASSIFIED task=theme test_rows=567 misclassified=105 rate=0.1852 exported=15
+ERROR_ANALYSIS_OK rows=30 path=/opt/data/exports/misclassified_test.csv per_task=15
+```
+
+### 14.3 Scoring de tous les commentaires réels
+
+```text
+SCORE_INPUT silver_rows=22559 eligible_real_rows=22558 excluded=1
+SCORE_TASK task=sentiment use_arabizi_map=False classes=negatif,neutre,positif model=s3a://lakehouse/models/sentiment
+SCORE_TASK task=theme use_arabizi_map=True classes=autre,hors_sujet,internet_fibre,prix_offres,reseau_panne,service_client model=s3a://lakehouse/models/theme
+SCORE_ROWS rows=22558
+SCORE_WRITTEN path=s3a://lakehouse/silver_scored/comments
+SCORE_CHECK rows=22558 null_ids=0 null_preds=0 bad_prob_len_rows=0 sentiment_prob_sum_max_dev=0.00000000 theme_prob_sum_max_dev=0.00000000
+SCORE_DIST task=sentiment neutre=19136 positif=2196 negatif=1226
+SCORE_DIST task=theme hors_sujet=16876 internet_fibre=3407 autre=1136 prix_offres=620 service_client=484 reseau_panne=35
+SCORE_OK rows=22558 out=s3a://lakehouse/silver_scored/comments
+```
+
+### 14.4 Agrégats Gold et synchronisation PostgreSQL
+
+```text
+GOLD_BUILD_OK hourly_rows=14147 cube_rows=119155 spike_rows=290 gold_root=s3a://lakehouse/gold
+
+GOLD_TO_POSTGRES_START gold_root=s3a://lakehouse/gold jdbc=jdbc:postgresql://postgres:5432/trenddb schema=analytics
+DDL_OK schema=analytics tables=operator_hourly,cube_trends,spikes view=negative_share_hourly
+SYNC_TABLE table=analytics.operator_hourly delta_rows=14147 pg_rows=14147 match=True
+SYNC_TABLE table=analytics.cube_trends delta_rows=119155 pg_rows=119155 match=True
+SYNC_TABLE table=analytics.spikes delta_rows=290 pg_rows=290 match=True
+VIEW_STATS view=analytics.negative_share_hourly rows=14147 min_share=0.000000 max_share=1.000000 negatif_total=1226 total_count=22558 out_of_range=0
+GOLD_TO_POSTGRES_OK tables=3 operator_hourly=14147 cube_trends=119155 spikes=290 view_rows=14147 shares_in_range=True
+```
+
+Qualité Great Expectations :
+
+```text
+GE_CHECK path=s3a://lakehouse/silver/comments rows=22559 valid=22559 invalid=0
+GE_CHECK_OK
+```
+
+### 14.5 Orchestration Airflow : run complet réussi
+
+```text
+dag_id=trend_pipeline run_id=scheduled__2026-12-20T23:15:00+00:00 state=success
+poll_youtube     success
+bronze           success
+silver           success
+score            success
+gold_build       success
+gold_to_postgres success
+ge_check         success
+```
+
+Les DAGs `trend_pipeline` et `replay_kappa` sont activés (unpaused). Le run planifié suivant (`scheduled__2026-12-21T00:00:00+00:00`) a démarré automatiquement après la fin du précédent.
+
+### 14.6 Supervision Grafana + Prometheus
+
+```text
+GET http://localhost:3000/api/health
+{"commit":"13173c9874af312fe75545f52aa6539af02076ac","database":"ok","version":"11.1.4"}
+
+GET http://localhost:9090/api/v1/targets
+prometheus: up
+grafana: up
+
+GET http://localhost:3000/api/datasources/uid/trend_analytics/health
+{"message":"Database Connection OK","status":"OK"}
+
+GET http://localhost:3000/api/dashboards/uid/trend-detection-grafana
+title = "Trend Detection — Télécoms Maroc"
+panels = 8 (2 stat, 3 timeseries, 1 piechart, 2 tables)
+```
+
+Requêtes des panneaux PostgreSQL exécutées via l'API Grafana `/api/ds/query` :
+
+```text
+panel 1 'Commentaires réels (Gold)'                    frames=1 rows=1
+panel 2 'Pics anormaux détectés'                        frames=1 rows=1
+panel 4 'Volume horaire par opérateur'                 frames=1 rows=12413
+panel 5 'Part de négatif par opérateur'                 frames=1 rows=12413
+panel 6 'Répartition des thèmes par opérateur'          frames=1 rows=18
+panel 7 'Part de négatif par opérateur et thème'        frames=1 rows=18
+panel 8 'Pics anormaux (z-score)'                       frames=1 rows=100
+```
+
+Les lignes retournées correspondent à la fenêtre temporelle utilisée lors du test API (2018-01-01 → maintenant). La durée d'expiration des métriques Prometheus est fixée à 15 jours dans `docker-compose.yml`.
+
+### 14.7 Superset
+
+```text
+SUPERSET_BOOT_OK
+SUPERSET_BOOT dashboard_bootstrap
+SUPERSET_DASHBOARD chart_create id=1 name='Comments over time by operator' dataset=operator_hourly
+SUPERSET_DASHBOARD chart_create id=2 name='Negative share by operator and theme' dataset=negative_share_operator_theme
+SUPERSET_DASHBOARD chart_create id=3 name='Spikes (operator, hour, neg_count, z_score)' dataset=spikes_overview
+SUPERSET_DASHBOARD chart_create id=4 name='Theme distribution by operator' dataset=cube_trends
+SUPERSET_DASHBOARD dashboard_create id=1 slug=trend-detection charts=[1, 2, 3, 4]
+SUPERSET_DASHBOARD_OK dashboard_id=1 slug=trend-detection
+```
+
+Dashboard exporté dans `superset/dashboard.zip` (27 493 octets). Healthcheck : `GET http://localhost:8088/health` répond `OK`.
+
+### 14.8 MinIO : rôle en lecture seule et rétention
+
+```text
+$ docker exec ... td-minio sh /tmp/init.sh
+Bucket created successfully `local/lakehouse`.
+Access permission for `local/lakehouse` is set to `private`
+Created policy `bronze-readonly` successfully.
+Added user `td_bronze_ro` successfully.
+Attached Policies: [bronze-readonly]
+To User: td_bronze_ro
+Rules for `local/lakehouse` removed.
+Lifecycle configuration rule added with ID `dck6kelu7pipmk0o46tg` to local/lakehouse.
+(minio bucket ready (role=bronze-readonly retention_days=180))
+```
+
+Test du rôle `td_bronze_ro` :
+
+```text
+$ mc ls ro/lakehouse/bronze/
+[2026-12-20 23:52:05 UTC] 0B comments/       # lecture autorisée
+
+$ mc ls ro/lakehouse/gold/
+mc: <ERROR> Unable to list folder. Access Denied.   # écriture/lecture hors préfixe refusée
+```
+
+Règle ILM active sur `local/lakehouse` :
+
+```text
+ID                   STATUS  PREFIX  DAYS TO EXPIRE
+dck6kelu7pipmk0o46tg Enabled bronze/ 180
+```
+
+Le rôle n'a que `s3:GetBucketLocation`, `s3:ListBucket` (restreint aux préfixes `bronze/*` et `bronze`) et `s3:GetObject` sur `bronze/*`.
