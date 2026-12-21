@@ -1,0 +1,214 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 6, "w": 6, "x": 0, "y": 0},
+      "id": 1,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(SUM(real_count), 0) AS value FROM analytics.operator_hourly",
+          "refId": "A"
+        }
+      ],
+      "title": "Commentaires réels (Gold)",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 6, "w": 6, "x": 6, "y": 0},
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COUNT(*) AS value FROM analytics.spikes",
+          "refId": "A"
+        }
+      ],
+      "title": "Pics anormaux détectés",
+      "type": "stat"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {}, "overrides": []},
+      "gridPos": {"h": 6, "w": 12, "x": 12, "y": 0},
+      "id": 3,
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true},
+        "tooltip": {"mode": "multi", "sort": "none"}
+      },
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "editorMode": "code",
+          "expr": "up",
+          "legendFormat": "{{job}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Prometheus — cibles surveillées (up)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 6},
+      "id": 4,
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true},
+        "tooltip": {"mode": "multi", "sort": "none"}
+      },
+      "targets": [
+        {
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT hour_bucket AS time, operator AS metric, SUM(comment_count) AS value FROM analytics.operator_hourly WHERE $__timeFilter(hour_bucket) GROUP BY hour_bucket, operator ORDER BY hour_bucket",
+          "refId": "A"
+        }
+      ],
+      "title": "Volume horaire par opérateur",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+      "fieldConfig": {
+        "defaults": {"max": 1, "min": 0, "unit": "percentunit"},
+        "overrides": []
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 6},
+      "id": 5,
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true},
+        "tooltip": {"mode": "multi", "sort": "none"}
+      },
+      "targets": [
+        {
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT hour_bucket AS time, operator AS metric, negative_share AS value FROM analytics.negative_share_hourly WHERE $__timeFilter(hour_bucket) ORDER BY hour_bucket",
+          "refId": "A"
+        }
+      ],
+      "title": "Part de négatif par opérateur",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 9, "w": 8, "x": 0, "y": 14},
+      "id": 6,
+      "options": {
+        "displayLabels": ["name"],
+        "legend": {"displayMode": "table", "placement": "right", "showLegend": true, "values": ["value"]},
+        "pieType": "donut",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": true},
+        "tooltip": {"mode": "single", "sort": "none"}
+      },
+      "targets": [
+        {
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT operator || ' / ' || theme AS metric, SUM(comment_count) AS value FROM analytics.cube_trends WHERE hour = 'ALL' AND operator <> 'ALL' AND theme <> 'ALL' AND sentiment = 'ALL' GROUP BY operator, theme ORDER BY value DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Répartition des thèmes par opérateur",
+      "type": "piechart"
+    },
+    {
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "negative_share"},
+            "properties": [{"id": "unit", "value": "percentunit"}]
+          }
+        ]
+      },
+      "gridPos": {"h": 9, "w": 8, "x": 8, "y": 14},
+      "id": 7,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {"countRows": false, "fields": "", "reducer": ["sum"], "show": false},
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT operator, theme, SUM(CASE WHEN sentiment = 'negatif' THEN comment_count ELSE 0 END) AS negatif_count, SUM(CASE WHEN sentiment = 'ALL' THEN comment_count ELSE 0 END) AS total_count, CASE WHEN SUM(CASE WHEN sentiment = 'ALL' THEN comment_count ELSE 0 END) > 0 THEN SUM(CASE WHEN sentiment = 'negatif' THEN comment_count ELSE 0 END)::double precision / SUM(CASE WHEN sentiment = 'ALL' THEN comment_count ELSE 0 END) ELSE 0 END AS negative_share FROM analytics.cube_trends WHERE hour = 'ALL' AND operator <> 'ALL' AND theme <> 'ALL' AND sentiment IN ('negatif', 'ALL') GROUP BY operator, theme ORDER BY negative_share DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Part de négatif par opérateur et thème",
+      "type": "table"
+    },
+    {
+      "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+      "fieldConfig": {"defaults": {}, "overrides": []},
+      "gridPos": {"h": 9, "w": 8, "x": 16, "y": 14},
+      "id": 8,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {"countRows": false, "fields": "", "reducer": ["sum"], "show": false},
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {"type": "grafana-postgresql-datasource", "uid": "trend_analytics"},
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT operator, hour_bucket AS heure, negative_count AS negatifs, baseline_mean AS moyenne, baseline_std AS ecart_type, round(z_score::numeric, 2) AS z_score FROM analytics.spikes ORDER BY hour_bucket DESC LIMIT 100",
+          "refId": "A"
+        }
+      ],
+      "title": "Pics anormaux (z-score)",
+      "type": "table"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["trend-detection", "telecom", "gold"],
+  "templating": {"list": []},
+  "time": {"from": "2018-01-01T00:00:00.000Z", "to": "now"},
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Trend Detection — Télécoms Maroc",
+  "uid": "trend-detection-grafana",
+  "version": 1,
+  "weekStart": ""
+}

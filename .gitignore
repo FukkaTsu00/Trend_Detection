@@ -8,6 +8,7 @@ infra/connect/debezium-postgres.generated.json
 
 # Never ship secrets in a zip; use make package (which excludes .env)
 *.zip
+!superset/dashboard.zip
 
 # Python
 __pycache__/

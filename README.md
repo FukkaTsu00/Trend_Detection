@@ -88,6 +88,9 @@ Le topic Kafka n’est pas touché : la relecture depuis `earliest` recrée la t
 | Spark Master UI | spark | http://localhost:8081 |
 | Airflow (UI) | orchestration | http://localhost:8082 (`admin`) |
 | Superset (UI) | viz | http://localhost:8088 (`admin`) |
+| Grafana (UI) | viz | http://localhost:3000 (`admin`) |
+| Prometheus (UI) | viz | http://localhost:9090 |
+| MLflow (UI) | orchestration | http://localhost:8050 |
 
 Profils : `docker compose --profile core up -d` (défaut) ; ajouter `--profile ui`, `--profile spark`, `--profile orchestration` ou `--profile viz` au besoin. Le profil `core` démarre seul ; les autres profils s'ajoutent par-dessus.
 
@@ -137,6 +140,37 @@ docker compose --profile core --profile viz cp superset:/tmp/dashboard.zip super
 # Import
 docker compose --profile core --profile viz cp superset/dashboard.zip superset:/tmp/dashboard.zip
 docker compose --profile core --profile viz exec -T superset superset import-dashboards -p /tmp/dashboard.zip -u admin
+```
+
+## Supervision (Grafana + Prometheus)
+
+Profil `viz` : Grafana 11.1.4 (http://localhost:3000, `admin` / `GRAFANA_ADMIN_PASSWORD`) et Prometheus v2.53.2 (http://localhost:9090). Les dashboards sont provisionnés automatiquement depuis `infra/grafana/provisioning/` :
+
+- source PostgreSQL `trend_analytics` (schéma `analytics`) : volume horaire par opérateur, part de négatif par opérateur/thème, répartition des thèmes par opérateur, pics anormaux (z-score) ;
+- source Prometheus : état des cibles scrapées (`up`).
+
+```powershell
+docker compose --profile core --profile viz up -d prometheus grafana
+```
+
+Prometheus conserve ses métriques 15 jours (`--storage.tsdb.retention.time=15d`) et scrape Prometheus + Grafana (`infra/prometheus/prometheus.yml`).
+
+## MLflow (suivi des expériences)
+
+Profil `orchestration` : serveur MLflow sur http://localhost:8050, partage le dossier `mlruns/` avec Spark. Les runs de l'expérience `trend-detection` (baseline, arabizi_off, arabizi_on) y restent consultables.
+
+```powershell
+docker compose --profile orchestration up -d mlflow
+```
+
+## MinIO : rôle Bronze en lecture seule + rétention
+
+`minio-init` crée la policy `bronze-readonly` et l'utilisateur `MINIO_BRONZE_RO_USER` (accès limité au préfixe `bronze/`), ainsi qu'une règle de cycle de vie qui expire les objets Bronze après `BRONZE_RETENTION_DAYS` jours (180 par défaut).
+
+```powershell
+mc alias set local http://localhost:9000 $MINIO_BRONZE_RO_USER $MINIO_BRONZE_RO_PASSWORD
+mc ls local/lakehouse/bronze/comments   # lecture autorisée
+mc ls local/lakehouse/gold/             # accès refusé
 ```
 
 ## Cheat sheet (démarrage / arrêt)
